@@ -31,6 +31,21 @@ class SafeUpkeepTests(unittest.TestCase):
         res = gates.require_encrypted_backup([{"date": "2026-12-29", "protected": True, "content": {"homeassistant": True}}])
         self.assertTrue(res["protected"])
 
+        # Mixed timezone offsets: 11:00Z is NEWER than 12:30+02:00 (10:30Z)
+        with self.assertRaises(RuntimeError):
+            gates.require_encrypted_backup([
+                {"date": "2026-12-29T12:30:00+02:00", "protected": True, "content": {"homeassistant": True}},
+                {"date": "2026-12-29T11:00:00Z", "protected": False, "content": {"homeassistant": True}},
+            ])
+
+    def test_preflight_rejects_nan_inf_and_booleans(self) -> None:
+        ok, reasons = gates.preflight_check(
+            {"api_ok": True, "ram_available_mib": float("nan"), "swap_pct": float("nan"), "disk_free_gb": True},
+            {},
+        )
+        self.assertFalse(ok)
+        self.assertEqual(len(reasons), 3)
+
     def test_six_gates_blocks_unavailable_spike_and_critical_loss(self) -> None:
         before = {"available_entities": ["alarm_control_panel.home"], "unavailable_count": 10, "error_count": 2}
         after = {"api_ok": True, "available_entities": [], "unavailable_count": 30, "error_count": 2, "oom_kills_delta": 0}

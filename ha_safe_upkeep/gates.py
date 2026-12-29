@@ -1,10 +1,32 @@
 """Preflight resource guards, encrypted-backup requirement, and 6-gate post-update verifier."""
 from __future__ import annotations
 
+import datetime as dt
 import fnmatch
+import math
 from typing import Any
 
 from .versions import VERIFIED, compare_versions, summarize_check
+
+
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    f = float(value)
+    return f if math.isfinite(f) else None
+
+
+def _backup_timestamp(backup: dict[str, Any]) -> tuple[int, float, str]:
+    raw = str(backup.get("date") or "").strip()
+    if raw:
+        try:
+            parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return (1, parsed.timestamp(), raw)
+        except ValueError:
+            pass
+    return (0, float("-inf"), raw)
 
 
 def preflight_check(metrics: dict[str, Any], guards: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -12,22 +34,22 @@ def preflight_check(metrics: dict[str, Any], guards: dict[str, Any]) -> tuple[bo
     reasons: list[str] = []
     if not metrics.get("api_ok"):
         reasons.append("ha_api_unreachable")
-    avail = metrics.get("ram_available_mib")
-    swap_pct = metrics.get("swap_pct")
-    free_gb = metrics.get("disk_free_gb")
+    avail = _finite_number(metrics.get("ram_available_mib"))
+    swap_pct = _finite_number(metrics.get("swap_pct"))
+    free_gb = _finite_number(metrics.get("disk_free_gb"))
     if avail is None or avail < guards.get("min_ram_available_mib", 250):
-        reasons.append(f"ram_too_low({avail} MiB)")
+        reasons.append(f"ram_too_low({metrics.get('ram_available_mib')} MiB)")
     if swap_pct is None or swap_pct >= guards.get("max_swap_pct", 88):
-        reasons.append(f"swap_too_high({swap_pct}%)")
+        reasons.append(f"swap_too_high({metrics.get('swap_pct')}%)")
     if free_gb is None or free_gb < guards.get("min_disk_free_gb", 10):
-        reasons.append(f"disk_too_low({free_gb} GB)")
+        reasons.append(f"disk_too_low({metrics.get('disk_free_gb')} GB)")
     return (len(reasons) == 0), reasons
 
 
 def require_encrypted_backup(backups: list[dict[str, Any]]) -> dict[str, Any]:
     """Ensure the newest Home Assistant config backup is encrypted before mutating anything."""
     with_config = [b for b in backups if (b.get("content") or {}).get("homeassistant")]
-    newest = max(with_config, key=lambda b: str(b.get("date") or ""), default=None)
+    newest = max(with_config, key=_backup_timestamp, default=None)
     if not newest or newest.get("protected") is not True:
         raise RuntimeError("Newest Home Assistant backup is missing or not encrypted")
     return newest
