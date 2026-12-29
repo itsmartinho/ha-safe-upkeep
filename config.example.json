@@ -1,0 +1,25 @@
+{
+  "resource_guards": {
+    "min_ram_available_mib": 250,
+    "max_swap_pct": 88,
+    "min_disk_free_gb": 10
+  },
+  "soak_hours": {
+    "tier1": 12,
+    "tier2": 24
+  },
+  "remote_access_isolation_group": [
+    "cloudflared",
+    "tailscale",
+    "ssh"
+  ],
+  "critical_entity_globs": [
+    "alarm_control_panel.*",
+    "cover.*_shutter*",
+    "climate.*"
+  ],
+  "verification": {
+    "max_unavailable_delta": 5,
+    "max_error_multiplier": 3.0
+  }
+}
